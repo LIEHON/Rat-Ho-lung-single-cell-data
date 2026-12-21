@@ -1,0 +1,18 @@
+# Analyze endothelial cells
+endo<-subset(ESC.integrated,idents='Endo')
+
+counts<-GetAssayData(object = endo,slot = "counts")
+nonzero <-counts >0
+keep_genes <- Matrix::rowSums(nonzero)>=10
+filtered_counts <-counts[keep_genes,]
+filtered_seurat <-CreateSeuratObject(filtered_counts,meta.data = endo@meta.data)
+split_seurat<-SplitObject(filtered_seurat,split.by = "orig.ident")
+split_seurat <- lapply(X = split_seurat, FUN = function(x) {
+  x <- NormalizeData(x)
+  x <- FindVariableFeatures(x, selection.method = "vst", nfeatures = 2000)
+})
+integ_anchors <- FindIntegrationAnchors(object.list = split_seurat, dims = 1:20)
+seurat_integrated <- IntegrateData(anchorset = integ_anchors, dims = 1:20)
+seurat_integrated <- RunPCA(object = seurat_integrated)
+seurat_integrated <- RunUMAP(seurat_integrated,
+                             dims = 1:30,reduction = "pca")
