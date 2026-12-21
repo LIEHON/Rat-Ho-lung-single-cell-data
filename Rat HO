@@ -31,21 +31,9 @@ AZI<-CreateSeuratObject(AZI,
                        project = 'AZI')
 merged_seurat<-merge(x=RA,y=c(HO,AZI), add.cell.id=c('RA','HO','AZI'))
 
-##QC
-#orig.ident 通常包含所知的样品名，默认为我们赋给project的值
-#nCount_RNA 每个细胞的UMI数目
-#nFeature_RNA 每个细胞所检测到的基因数目
-
-#将每个细胞每个UMI的基因数目添加到元数据中（了解数据的复杂性，每个UMI检测到的基因数越多，数据越复杂
-#merged_seurat$log10GenesPerUMI <-log10(merged_seurat$nFeature_RNA)/log10(merged_seurat$nCount_RNA)
-#计算线粒体的比率（转录本映射到线粒体基因的比例
-#merged_seurat$mitoRatio <- PercentageFeatureSet(object = merged_seurat,pattern = "^mt-")
-#merged_seurat$mitoRatio <- merged_seurat@meta.data$mitoRatio/100
-## Gene complexity
 merged_seurat$log10GenesPerUMI <- 
   log10(merged_seurat$nFeature_RNA) / log10(merged_seurat$nCount_RNA)
 
-## Mitochondrial percentage
 merged_seurat[["percent.mt"]] <- PercentageFeatureSet(
   merged_seurat,
   pattern = "^mt-|^MT-|^Mt-"
@@ -53,24 +41,14 @@ merged_seurat[["percent.mt"]] <- PercentageFeatureSet(
 
 merged_seurat$percent.mt<-merged_seurat@meta.data$percent.mt/100
 
-
-#创建元数据数据框
 metadata <- merged_seurat@meta.data
-#为元数据添加细胞ID
 metadata$cells <- rownames(metadata)
-#创建样本列
 metadata$sample <-metadata$orig.ident
-#重命名列
 metadata<-metadata %>%
   dplyr::rename(seq_folder = orig.ident,
                 nUMI = nCount_RNA,
                 nGene =nFeature_RNA)
-#将元数据添加回seurat对象中
 merged_seurat@meta.data <-metadata
-#至此，准备好了评估数据质量所需的全部指标
-
-##cell filter
-#可视化每个样本的细胞计数
 metadata%>%
   ggplot(aes(x=sample,fill=sample))+
   geom_bar()+
@@ -78,7 +56,6 @@ metadata%>%
   theme(axis.text.x = element_text(angle = 45,vjust = 1,hjust = 1))+
   theme(plot.title = element_text(hjust = 0.5,face = "bold"))+
   ggtitle("NCells")
-#可视化每个细胞的UMI/转录本数目（每个细胞的UMI计数一般应该在500以上）
 metadata%>%
   ggplot(aes(color=sample,x=nUMI,fill=sample))+
   geom_density(alpha=0.5)+
@@ -86,14 +63,12 @@ metadata%>%
   theme_classic()+
   ylab("cell density")+
   geom_vline(xintercept = 500)
-#通过频数图可视化每个细胞检测出的基因数分布（高质量的数据，比例直方图应该包含一个代表被封装的细胞的单个大峰）
 metadata%>%
   ggplot(aes(color=sample,x=nGene,fill=sample))+
   geom_density(alpha=0.2)+
   theme_classic()+
   scale_x_log10()+
   geom_vline(xintercept = 300)
-#通过箱线图可视化每个细胞检测到的基因的分布
 metadata%>%
   ggplot(aes(x=sample,y=log10(nGene),fill=sample))+
   geom_boxplot()+
@@ -101,8 +76,6 @@ metadata%>%
   theme(axis.text.x = element_text(angle = 45,vjust = 1,hjust = 1))+
   theme(plot.title = element_text(hjust = 0.5,face = "bold"))+
   ggtitle("NCells vs NGenes")
-#可视化检测到的基因数和UMI数之间的关系，并且观察是否存在大量低数目的基因数/UMI数的细胞
-#质量差的细胞很可能具有较低的基因数和UMI数。
 metadata%>%
   ggplot(aes(x=nUMI,y=nGene,color=percent.mt))+
   geom_point()+
@@ -114,128 +87,47 @@ metadata%>%
   geom_vline(xintercept = 300)+
   geom_hline(yintercept =150)+
   facet_wrap(~sample)
-#可视化每个细胞检测到的线粒体基因表达分布（通常把线粒体占比超过0.2的细胞定义为线粒体计数质量差的样品）
 metadata%>%
   ggplot(aes(color=sample,x=percent.mt,fill=sample))+
   geom_density(alpha=0.5)+
   scale_x_log10()+
   theme_classic()+
   geom_vline(xintercept = 0.2)
-#可视化每一个UMI检测到的基因数来可视化基因表达的整体复杂性（一般情况下，复杂度在0.8以上）
 metadata%>%
   ggplot(aes(x=log10GenesPerUMI,color=sample,fill=sample))+
   geom_density(alpha=0.5)+
   theme_classic()+
   geom_vline(xintercept = 0.8)
 
-#cell-level filtering
 filtered_seurat <-subset(x=merged_seurat,
                          subset=(nUMI >=500)&
                            (nGene >= 300)&
                            (log10GenesPerUMI>0.8)&
                            (percent.mt<0.2))
 
-metadata_filtered1 <- filtered_seurat@meta.data
-
-#回过头来再看看指标
-metadata_filtered1%>%
-  ggplot(aes(x=sample,fill=sample))+
-  geom_bar()+
-  theme_classic()+
-  theme(axis.text.x = element_text(angle = 45,vjust = 1,hjust = 1,size = 15))+
-  theme(plot.title = element_text(hjust = 0.5,face = "bold",size = 15))+
-  ggtitle("NCells")
-metadata_filtered1%>%
-  ggplot(aes(color=sample,x=nUMI,fill=sample))+
-  geom_density(alpha=0.5)+
-  scale_x_log10()+
-  theme_classic()+
-  ylab("cell density")+
-  geom_vline(xintercept = 500)
-metadata_filtered1%>%
-  ggplot(aes(color=sample,x=nGene,fill=sample))+
-  geom_density(alpha=0.5)+
-  theme_classic()+
-  scale_x_log10()+
-  geom_vline(xintercept = 300)
-metadata_filtered1%>%
-  ggplot(aes(x=sample,y=log10(nGene),fill=sample))+
-  geom_boxplot()+
-  theme_classic()+
-  theme(axis.text.x = element_text(angle = 45,vjust = 1,hjust = 1))+
-  theme(plot.title = element_text(hjust = 0.5,face = "bold"))+
-  ggtitle("NCells vs NGenes")
-metadata_filtered1%>%
-  ggplot(aes(x=nUMI,y=nGene,color=percent.mt))+
-  geom_point()+
-  scale_colour_gradient(low = "lightgrey",high = "red")+
-  stat_smooth(method = lm)+
-  scale_x_log10()+
-  scale_y_log10()+
-  theme_classic()+
-  geom_vline(xintercept = 500)+
-  geom_hline(yintercept = 250)+
-  facet_wrap(~sample)
-metadata_filtered1%>%
-  ggplot(aes(color=sample,x=percent.mt,fill=sample))+
-  geom_density(alpha=0.5)+
-  scale_x_log10()+
-  theme_classic()+
-  geom_vline(xintercept = 0.2)
-metadata_filtered1%>%
-  ggplot(aes(x=log10GenesPerUMI,color=sample,fill=sample))+
-  geom_density(alpha=0.5)+
-  theme_classic()+
-  geom_vline(xintercept = 0.8)
-
-##genes filter
-#数据中有许多基因的计数为0，这些基因会显著降低一个细胞的平均表达量。一般选择只保留在10个或更多细胞中表达的基因。
-#提取计数
 counts<-GetAssayData(object = filtered_seurat,slot = "counts")
-#根据在每个细胞的计数是否大于0为每个细胞输出一个逻辑向量
 nonzero <-counts >0
-#将所有TRUE值相加，如果每个基因的TRUE值超过10个，则返回TRUE
 keep_genes <- Matrix::rowSums(nonzero)>=10
-#仅保留那些在10个以上细胞中表达的基因
 filtered_counts <-counts[keep_genes,]
-#重新赋值给经过过滤的Seurat对象
 filtered_seurat <-CreateSeuratObject(filtered_counts,meta.data = filtered_seurat@meta.data)
-
-rm(filtered_counts,ctrl,mut,counts,merged_seurat,metadata,keep_genes,nonzero)
-
-#按条件分割seurat对象，对所有样品进行sct。
 split_seurat<-SplitObject(filtered_seurat,split.by = "orig.ident")
-#利用for循环，在每个样本上运行sctransform()函数，并通过vars.to.regress参数回归掉线粒体表达
 for(i in 1:length(split_seurat)){
   split_seurat[[i]]<-SCTransform(split_seurat[[i]],
                                  vars.to.regress = c("percent.mt"))
 }
-#选择变异最大的基因进行聚合
 integ_features <- SelectIntegrationFeatures(object.list = split_seurat,nfeatures = 3000)
-#准备好SCT列表对象进行聚合
 split_seurat <- PrepSCTIntegration(object.list = split_seurat,anchor.features = integ_features)
-#进行CCA，找到最好的伙伴或锚点，并过滤不正确的锚点
 integ_anchors <- FindIntegrationAnchors(object.list = split_seurat,
                                         normalization.method = "SCT",
                                         anchor.features = integ_features)
-#跨条件聚合
 seurat_integrated <- IntegrateData(anchorset=integ_anchors,
                                    normalization.method="SCT")
-rm(integ_features,split_seurat,integ_anchors)
-# reduce dims
-#UMAP可视化
-#运行PCA
 seurat_integrated <- RunPCA(object = seurat_integrated)
-#绘制PCA
 PCAPlot(seurat_integrated,
         split.by="sample")
-#运行UMAP
 seurat_integrated <- RunUMAP(seurat_integrated,
                              dims = 1:20,reduction = "pca")
-#绘制UMAP
 DimPlot(seurat_integrated,group.by = 'orig.ident',reduction = 'umap')
-
-## cluster
 seurat_integrated<-FindNeighbors(object = seurat_integrated,dims = 1:20)
 
 seurat_integrated <- FindClusters(object = seurat_integrated,
@@ -249,10 +141,7 @@ DefaultAssay(seurat_integrated)<-'RNA'
 mus<-FindAllMarkers(seurat_integrated,logfc.threshold = 0.25,only.pos = T)
 mus.cluster.deg <- mus[mus$p_val_adj < 0.05,]
 mus.cluster.deg.top10 <- mus.cluster.deg %>% group_by(cluster) %>% top_n(n = 10,wt = avg_log2FC)
-#write.csv(mus.cluster.deg.top10,file='~/Rat/result/mus/mus.cluster.deg.top10.csv')
-#a<-FindMarkers(seurat_integrated,ident.1 = 24,ident.2 = 8,logfc.threshold = 0.25,only.pos = T)
 
-##immune
 FeaturePlot(seurat_integrated,
             reduction = "umap",
             features = c("Ptprc"),
@@ -260,7 +149,6 @@ FeaturePlot(seurat_integrated,
             min.cutoff = 'q20',
             label = TRUE,
             cols = c("lightgrey",'red'))
-#AM 24
 FeaturePlot(seurat_integrated,
             reduction = "umap",
             features = c("Ctsd","Lpl",'Cd68','Cd14',
@@ -269,7 +157,6 @@ FeaturePlot(seurat_integrated,
             min.cutoff = 'q10',
             label = T,
             cols = c('lightgrey','red'))
-#Interstitial macrophages 29
 FeaturePlot(seurat_integrated,
             reduction = "umap",
             features = c('Pf4','C1qa',
@@ -278,7 +165,6 @@ FeaturePlot(seurat_integrated,
             min.cutoff = 'q10',
             label = T,
             cols = c('lightgrey','red'))
-#Monocytes 23
 FeaturePlot(seurat_integrated,
             reduction = 'umap',
             features = c('S100a4','Pou2f2','Csf1r',
@@ -287,7 +173,6 @@ FeaturePlot(seurat_integrated,
             min.cutoff = 'q10',
             label = T,
             cols = c('lightgrey','red'))
-#Neutrophils1 2
 FeaturePlot(seurat_integrated,
             reduction = "umap",
             features = c('Asprv1',"G0s2",'S100a9'),
@@ -295,7 +180,6 @@ FeaturePlot(seurat_integrated,
             min.cutoff = 'q10',
             label = T,
             cols = c('lightgrey','red'))
-#Neutrophils2 2
 FeaturePlot(seurat_integrated,
             reduction = "umap",
             features = c('Camp','Ngp','Ltf','Lcn2'),
@@ -303,7 +187,6 @@ FeaturePlot(seurat_integrated,
             min.cutoff = 'q10',
             label = T,
             cols = c('lightgrey','red'))
-#DC 9 11
 FeaturePlot(seurat_integrated,
             reduction = "umap",
             features = c('H2-Ab1','H2-Aa','H2-Eb1','Cd74','Cst3'),
@@ -311,8 +194,6 @@ FeaturePlot(seurat_integrated,
             min.cutoff = 'q10',
             label = T,
             cols = c('lightgrey','red'))
-
-#NK
 FeaturePlot(seurat_integrated,
             reduction = "umap",
             features = c('Nkg7'),
@@ -320,7 +201,6 @@ FeaturePlot(seurat_integrated,
             min.cutoff = 'q10',
             label = T,
             cols = c('lightgrey','red'))
-#T cell
 FeaturePlot(seurat_integrated,
             reduction = "umap",
             features = c('Cd3e','Cd8b1','Cd8a','Lef1','Cd4'),
@@ -328,8 +208,6 @@ FeaturePlot(seurat_integrated,
             min.cutoff = 'q10',
             label = T,
             cols = c('lightgrey','red'))
-
-#Mast cell 11
 FeaturePlot(seurat_integrated,
             reduction = "umap",
             features = c('Cpa3','Gata2','Tpsab1'),
@@ -337,7 +215,6 @@ FeaturePlot(seurat_integrated,
             min.cutoff = 'q10',
             label = T,
             cols = c('lightgrey','red'))
-## B cell
 FeaturePlot(seurat_integrated,
             reduction = "umap",
             features = c('Cd19','Cd79a','Ms4a1','Jchain'),
@@ -346,8 +223,6 @@ FeaturePlot(seurat_integrated,
             label = T,
             cols = c('lightgrey','red'))
 
-##endothelial
-##endothelial 1 19 15 8 27
 FeaturePlot(seurat_integrated,
             reduction = "umap",
             features = c('Pecam1','Cdh5'),
@@ -357,55 +232,7 @@ FeaturePlot(seurat_integrated,
             pt.size = 1,
             
             cols = c("lightgray","red"))
-###gCap
-FeaturePlot(seurat_integrated,
-            reduction = "umap",
-            features = c("Gpihbp1","Kit","Foxf1"),
-            order = T,
-            min.cutoff = 'q20',
-            label = T,
-            pt.size = 1,
-            
-            cols = c("lightgray","red"))
 
-###aCap
-FeaturePlot(seurat_integrated,
-            reduction = "umap",
-            features = c('Car4','Ednrb','Inhba'),
-            order = T,
-            min.cutoff = 'q20',
-            label = T,
-            pt.size = 1,
-            cols = c("lightgray","red"))
-###Art
-FeaturePlot(seurat_integrated,
-            reduction = "umap",
-            features = c('Bmx','Cxcl12'),
-            order = T,
-            min.cutoff = 'q20',
-            label = T,
-            pt.size = 1,
-            cols = c("lightgray","red"))
-###Vein
-FeaturePlot(seurat_integrated,
-            reduction = "umap",
-            features = c("Vwf",'Eln','Slc5a2'),
-            order = T,
-            min.cutoff = 'q20',
-            label = T,
-            pt.size = 1,
-            cols = c("lightgray","red"))
-#Lym
-FeaturePlot(seurat_integrated,
-            reduction = "umap",
-            features = c("Prox1"),
-            order = T,
-            min.cutoff = 'q10',
-            label = T,
-            pt.size = 1,
-            cols = c("lightgray","red"))
-
-## epithelial
 FeaturePlot(seurat_integrated,
             reduction = "umap",
             features = c('Nkx2-1','Epcam'),
@@ -413,7 +240,6 @@ FeaturePlot(seurat_integrated,
             min.cutoff = 'q10',
             label = T,
             cols = c("lightgrey","red"))
-# AT1 18 10 4 16 1
 FeaturePlot(seurat_integrated,
             reduction = "umap",
             features = c("Akap5","Vegfa"),
@@ -422,7 +248,6 @@ FeaturePlot(seurat_integrated,
             label = TRUE,
             cols = c("lightgrey",'red'))
 
-# AT2 0 14 28
 FeaturePlot(seurat_integrated,
             reduction = "umap",
             features = c("Lyz1","Lyz2","S100g","Sftpc"),
@@ -431,9 +256,6 @@ FeaturePlot(seurat_integrated,
             label = TRUE,
             cols = c("lightgrey",'red'))
 
-#AT1/2 21 
-
-#Ciliated 30
 FeaturePlot(seurat_integrated,
             reduction = "umap",
             features = c("Tppp3","Cdkn1c","Tmem212"),
@@ -442,7 +264,6 @@ FeaturePlot(seurat_integrated,
             label = TRUE,
             cols = c("lightgrey",'red'))
 
-#Club 17
 FeaturePlot(seurat_integrated,
             reduction = "umap",
             features = c("Scgb3a1","Scgb1a1","Reg3g"),
@@ -451,8 +272,6 @@ FeaturePlot(seurat_integrated,
             min.cutoff = 'q10',
             cols = c("lightgrey",'red'))
 
-## stromal
-# Pericyte 22
 FeaturePlot(seurat_integrated,
             reduction = "umap",
             features = c("Notch3",'Cspg4','Pdgfrb','Trpc6','Pdzd2','Lamc3','Trpc6'),
@@ -461,7 +280,6 @@ FeaturePlot(seurat_integrated,
             label = TRUE,
             cols = c("lightgrey",'red'))
 
-# Myofibroblast 13
 FeaturePlot(seurat_integrated,
             reduction = "umap",
             features = c("Agt","Tgfbi","Igf1","Enpp2",'Fgf18','Dach2','Itgbl1'),
@@ -470,7 +288,6 @@ FeaturePlot(seurat_integrated,
             label = TRUE,
             cols = c("lightgray",'red'))
 
-#AF1--Matrixfibroblast 3
 FeaturePlot(seurat_integrated,
             reduction = "umap",
             features = c("Tcf21","Wnt2",'Pcdh15'),
@@ -478,7 +295,6 @@ FeaturePlot(seurat_integrated,
             min.cutoff = 'q20',
             label = TRUE,
             cols = c("lightgrey",'red'))
-#AF2--Matrixfibroblast 3
 FeaturePlot(seurat_integrated,
             reduction = "umap",
             features = c('Mfap5','Scara5','Cdon'),
@@ -486,7 +302,6 @@ FeaturePlot(seurat_integrated,
             min.cutoff = 'q20',
             label = TRUE,
             cols = c("lightgrey",'red'))
-#Fib 11 2
 FeaturePlot(seurat_integrated,
             reduction = "umap",
             features = c("Col1a1","Pdgfra",'Col14a1','Col13a1','Dcn'),
@@ -494,7 +309,6 @@ FeaturePlot(seurat_integrated,
             min.cutoff = 'q10',
             label = TRUE,
             cols = c("lightgrey",'red'))
-#mesothelial
 FeaturePlot(seurat_integrated,
             reduction = "umap",
             features = c('Msin','Wt1','Frem2','Upk3b','Itgbl1'),
@@ -502,7 +316,6 @@ FeaturePlot(seurat_integrated,
             min.cutoff = 'q10',
             label = TRUE,
             cols = c("lightgrey",'red'))
-##ASMC
 FeaturePlot(seurat_integrated,
             reduction = "umap",
             features = c('Des','Acta2','Lgr6'),
@@ -510,7 +323,6 @@ FeaturePlot(seurat_integrated,
             min.cutoff = 'q10',
             label = TRUE,
             cols = c("lightgrey",'red'))
-##VSMC
 FeaturePlot(seurat_integrated,
             reduction = "umap",
             features = c('Cnn1','Ntrk3'),
@@ -518,7 +330,6 @@ FeaturePlot(seurat_integrated,
             min.cutoff = 'q10',
             label = TRUE,
             cols = c("lightgrey",'red'))
-##Chondrocytes
 FeaturePlot(seurat_integrated,
             reduction = "umap",
             features = c('Col2a1','Hapln1'),
@@ -586,9 +397,6 @@ DimPlot(rat.ho.azi.integrated,repel = T,split.by = 'sample',
         label=T,label.size = 6)+
   guides(color=guide_legend(override.aes = list(size=4),ncol=2))+NoLegend()
   
-
-saveRDS(rat.ho.azi.integrated,file='~/R data/rat ho/data/rat.ho.azi.integrated20260226.rds')
-
 Idents(rat.ho.azi.integrated)<-'cell.type'
 n_cells<-FetchData(rat.ho.azi.integrated,
                    vars = c("ident","orig.ident"))%>%
@@ -603,7 +411,6 @@ n_cells_long%>%
 cell.ratio<-data.frame(prop.table(table(n_cells_long)))
 library(rio)
 cell.info <-list(n_cells=n_cells_long,cell.ratio=cell.ratio)
-export(cell.info,file = '~/R data/rat ho/result/rat.ho.cell.info_v2.xlsx',format = 'xlsx',rowNames=T)
 as.data.frame(prop.table(table(Idents(rat.ho.azi.integrated),rat.ho.azi.integrated@meta.data[,"orig.ident"]),margin = 2))->pdf->td
 library(tidyverse)
 
@@ -640,12 +447,6 @@ p2<-ggplot(n_cells_long2,aes(x=n_cells_long2[,2],y=n_cells_long2[,3],fill=n_cell
 p2
 plt+p2
 
-
-
-
-
-
-###RA
 Idents(rat.endo.integrated)<-'orig.ident'
 RA<-subset(rat.endo.integrated,idents = c('RA'))
 RA<-as.data.frame(table(RA@meta.data$cell.type))
@@ -703,20 +504,11 @@ ggplot(AZI,aes(x='',y=AZI[,2],fill=AZI[,1]))+
                            override.aes = list(size=4),
                            ncol = 1,title = "cell type"))
 
-DefaultAssay(rat.ho.azi.integrated)<-"RNA"
-rat.endo.integrated<-NormalizeData(rat.endo.integrated)
-rat.endo.integrated<-ScaleData(rat.endo.integrated,
-                               features = rownames(rat.endo.integrated))
-
-
-## 气泡图 （pmp的marker不明显）
 DefaultAssay(rat.ho.azi.integrated)<-'RNA'
 
 mus<-FindAllMarkers(rat.ho.azi.integrated,logfc.threshold = 0.25,only.pos = T)
 mus.cluster.deg <- mus[mus$p_val_adj < 0.05,]
 mus.cluster.deg.top10 <- mus.cluster.deg %>% group_by(cluster) %>% top_n(n = 10,wt = avg_log2FC)
-write.csv(mus.cluster.deg.top10,file='~/R data/rat ho/result/rat.total.celltype.deg.top10.csv')
-
 
 Idents(rat.ho.azi.integrated)<-'cell.type'
 marker <- c("Stfa2l3",'Plac8',
@@ -734,683 +526,3 @@ DotPlot(rat.ho.azi.integrated, features = marker)+coord_flip()+
   labs(x=NULL,y=NULL)+guides(size=guide_legend(order=3))+
   scale_color_gradientn(values = seq(0,1,0.2),colours = c('#330066','#336699','#66CC66','#FFCC33'))
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-DefaultAssay(tdhomo.gfpwt.integrated)<-"RNA"
-tdhomo.gfpwt.integrated<-NormalizeData(tdhomo.gfpwt.integrated)
-tdhomo.gfpwt.integrated<-ScaleData(tdhomo.gfpwt.integrated,
-                                   features = rownames(tdhomo.gfpwt.integrated))
-Endo.deg.mut<-FindMarkers(tdhomo.gfpwt.integrated,
-                          ident.1 = 'mut',
-                          group.by = 'orig.ident',
-                          subset.ident = 'Endo')
-Endo.deg.mut<-Endo.deg.mut[(Endo.deg.mut$p_val_adj<0.05),]
-DoHeatmap(tdhomo.gfpwt.integrated,
-          features = unique(rownames(Endo.deg.mut)),
-          slot = 'scale.data',group.by = 'orig.ident',
-          draw.lines = F,label = F,raster = T)+
-  scale_fill_gradientn(colors = rev(brewer.pal(11, "RdBu"))) + 
-  theme(axis.text.y = element_text(size = 0),axis.text.x = element_text(size = 0))
-
-
-rat.main.integrated<-RenameIdents(seurat_integrated,
-                                    '10'='Hema',
-                                    '31'='Hema',
-                                    '4'='Hema',
-                                    '24'='Hema',
-                                    '38'='Hema',
-                                    '9'='Hema',
-                                    '34'='Hema',
-                                    '1'='Hema',
-                                    '2'='Hema',
-                                    '32'='Hema',
-                                    '37'='Hema',
-                                    '16'='Hema',
-                                    '13'='Hema',
-                                    '35'='Hema',
-                                    '30'='Hema',
-                                    '25'='Hema',
-                                    "27"='Fib',
-                                    '6'='Fib',
-                                    '5'='Fib',
-                                    '26'='Fib',
-                                    '40'='Fib',
-                                    '21'='Peri',
-                                    '39'='Peri',
-                                    '14'='Fib',
-                                    '0'='Fib',
-                                    '11'='Fib',
-                                    '17'='Fib',
-                                    '41'='Fib',
-                                    '7'='Fib',
-                                    '18'='Endo',
-                                    '42'='Endo',
-                                    '28'='Endo',
-                                    '12'='Endo',
-                                    '3'='Endo',
-                                    '19'='Endo',
-                                    '20'='Endo',
-                                    '22'='Endo',
-                                    '15'='Epi',
-                                    '23'='Epi',
-                                    '43'='Epi',
-                                    '29'='Epi',
-                                    '8'='Epi',
-                                    '36'='Epi',
-                                    '33'='Epi'
-)
-rat.main.integrated$cell.type<-rat.main.integrated@active.ident
-
-DimPlot(rat.main.integrated,repel = T,
-        label=T,label.size = 8)+
-  guides(color=guide_legend(override.aes = list(size=4),ncol=2))+
-  theme(legend.text = element_text(size = 16),
-        legend.key.height = unit(.5,'inches'))
-
-rat.main.integrated$sample<-factor(rat.main.integrated$sample,levels = c('RA','HO','AZI'))
-DimPlot(rat.main.integrated,repel = T,split.by = 'sample',
-        label=T,label.size = 8)+theme(legend.text = element_text(size = 18),
-                                      legend.key.height = unit(.5,'inches'))+
-  guides(color=guide_legend(override.aes = list(size=6),ncol=1))#+NoLegend()
-
-DefaultAssay(rat.main.integrated)<-"RNA"
-rat.main.integrated<-NormalizeData(rat.main.integrated)
-rat.main.integrated<-ScaleData(rat.main.integrated,
-                               features = rownames(rat.main.integrated))
-
-rat.main.integrated$sample<-factor(rat.main.integrated$sample,levels = c('RA','HO',"AZI"))
-
-saveRDS(rat.main.integrated,file='~/R data/rat ho/data/rat.main.integrated20260226.rds')
-
-
-###RA
-Idents(rat.main.integrated)<-'orig.ident'
-RA<-subset(rat.main.integrated,idents = c('RA'))
-RA<-as.data.frame(table(RA@meta.data$cell.type))
-RA$Percent<-paste(round(100*RA$Freq/sum(RA$Freq),2),'%')
-write.csv(RA, file = '~/R data/rat ho/result/RA.main.cell.ratio.csv')
-label_value<-paste('(', RA$Percent,')', sep = '')
-label<-paste(RA$Var1,label_value,sep = '')
-
-ggplot(RA,aes(x='',y=RA[,2],fill=RA[,1]))+
-  geom_bar(stat = 'identity',position = 'stack',width = 1)+
-  coord_polar('y')+
-  theme_void()+
-  scale_fill_discrete(labels=label)+
-  theme(legend.text = element_text(size = 16),
-        legend.title = element_text(size = 16))+
-  guides(fill=guide_legend(keywidth = 1.5,keyheight = 1.5,
-                           override.aes = list(size=4),
-                           ncol = 1,title = "cell type"))
-###HO
-Idents(rat.main.integrated)<-'orig.ident'
-HO<-subset(rat.main.integrated,idents = c('HO'))
-HO<-as.data.frame(table(HO@meta.data$cell.type))
-HO$Percent<-paste(round(100*HO$Freq/sum(HO$Freq),2),'%')
-write.csv(HO, file = '~/R data/rat ho/result/HO.main.cell.ratio.csv')
-label_value<-paste('(', HO$Percent,')', sep = '')
-label<-paste(HO$Var1,label_value,sep = '')
-
-ggplot(HO,aes(x='',y=HO[,2],fill=HO[,1]))+
-  geom_bar(stat = 'identity',position = 'stack',width = 1)+
-  coord_polar('y')+
-  theme_void()+
-  scale_fill_discrete(labels=label)+
-  theme(legend.text = element_text(size = 16),
-        legend.title = element_text(size = 16))+
-  guides(fill=guide_legend(keywidth = 1.5,keyheight = 1.5,
-                           override.aes = list(size=4),
-                           ncol = 1,title = "cell type"))
-###AZI
-Idents(rat.main.integrated)<-'orig.ident'
-AZI<-subset(rat.main.integrated,idents = c('AZI'))
-AZI<-as.data.frame(table(AZI@meta.data$cell.type))
-AZI$Percent<-paste(round(100*AZI$Freq/sum(AZI$Freq),2),'%')
-write.csv(AZI, file = '~/R data/rat ho/result/AZI.main.cell.ratio.csv')
-label_value<-paste('(', AZI$Percent,')', sep = '')
-label<-paste(AZI$Var1,label_value,sep = '')
-
-ggplot(AZI,aes(x='',y=AZI[,2],fill=AZI[,1]))+
-  geom_bar(stat = 'identity',position = 'stack',width = 1)+
-  coord_polar('y')+
-  theme_void()+
-  scale_fill_discrete(labels=label)+
-  theme(legend.text = element_text(size = 16),
-        legend.title = element_text(size = 16))+
-  guides(fill=guide_legend(keywidth = 1.5,keyheight = 1.5,
-                           override.aes = list(size=4),
-                           ncol = 1,title = "cell type"))
-
-DefaultAssay(rat.endo.integrated)<-"RNA"
-rat.endo.integrated<-NormalizeData(rat.endo.integrated)
-rat.endo.integrated<-ScaleData(rat.endo.integrated,
-                               features = rownames(rat.endo.integrated))
-
-
-## 气泡图 （pmp的marker不明显）
-Idents(rat.main.integrated)<-'cell.type'
-marker <- c('Ptprc','Dcn','Pdgfrb',"Pecam1",'Nkx2-1')
-
-DotPlot(rat.main.integrated, features = marker)+coord_flip()+
-  theme_bw()+
-  theme(panel.grid = element_blank(), axis.text = element_text(size = 15,colour = 'Black'),
-        axis.text.x=element_text(angle=30,hjust = 0.85,vjust=1,))+
-  labs(x=NULL,y=NULL)+guides(size=guide_legend(order=3))+
-  scale_color_gradientn(values = seq(0,1,0.2),colours = c('#330066','#336699','#66CC66','#FFCC33'))
-
-
-## violin
-VlnPlot(
-  rat.main.integrated,
-  features = 'Foxf1',
-  group.by = "cell.type",# 按亚群分组
-  
-  pt.size = 0
-) +
-  #geom_boxplot(width = 0.12, fill = "white", outlier.shape = NA) +
-  theme_classic() +
-  theme(
-    axis.title = element_text(size = 14),
-    axis.text  = element_text(size = 12),
-    plot.title = element_text(size = 16, face = "bold", hjust = 0.5)
-  )
-
-FeaturePlot(rat.main.integrated,
-            reduction = "umap",
-            split.by = 'sample',
-            features = c('Foxf1'),
-            order = TRUE,
-            min.cutoff = 'q10',
-            label = TRUE,
-            cols = c("lightgrey",'red'))
-
-
-
-
-
-
-
-n_cells<-FetchData(rat.main.integrated,
-                   vars = c("ident","orig.ident"))%>%
-  dplyr::count(ident,orig.ident)%>%
-  tidyr::spread(ident,n)
-rownames(n_cells)<-n_cells$orig.ident
-n_cells<-n_cells[,-1]
-n_cells_long <-data.frame(t(n_cells))
-n_cells_long$type<-rownames(n_cells_long)
-n_cells_long%>%
-  gather(key = "type")
-cell.ratio<-data.frame(prop.table(table(n_cells_long)))
-library(rio)
-cell.info <-list(n_cells=n_cells_long,cell.ratio=cell.ratio)
-export(cell.info,file = '~/R data/rat ho/result/rat.main.info_v2.xlsx',format = 'xlsx',rowNames=T)
-as.data.frame(prop.table(table(Idents(rat.main.integrated),rat.main.integrated@meta.data[,"orig.ident"]),margin = 2))->pdf->td
-library(tidyverse)
-
-plt<-ggplot(td,aes(x=td[,2],y=td[,3],fill=td[,1]))+
-  geom_bar(position = 'stack',stat = "identity",width = 0.5)+
-  labs(x="",y="Cells Ratio")+
-  theme(panel.background = element_rect(fill = 'transparent',color = 'black'),
-        legend.key = element_rect(fill = 'transparent',color = 'transparent'),
-        #axis.text.x = element_text(angle = 30,vjust = 0.9,hjust = 1),
-        axis.text = element_text(color = "black",size = 21),
-        legend.text = element_text(size = 16),
-        legend.title = element_text(size = 16),
-        legend.key.height = unit(.9,'inches'),
-        axis.title = element_text(size=18)
-        
-  )+
-  scale_y_continuous(expand = c(0.001,0.001))+
-  
-  guides(fill=guide_legend(keywidth = 1,keyheight = 1,ncol = 1,title = "Cluster"))
-plt
-library(reshape2)
-n_cells_long2<-melt(n_cells_long)
-n_cells_long2$ct<-td$Var1
-
-p2<-ggplot(n_cells_long2,aes(x=n_cells_long2[,2],y=n_cells_long2[,3],fill=n_cells_long2[,4]))+
-  geom_bar(position = 'stack',stat = "identity",width = 0.5)+
-  labs(x="Sample",y="Cell Number")+
-  theme(panel.background = element_rect(fill = 'transparent',color = 'black'),
-        legend.key = element_rect(fill = 'transparent',color = 'transparent'),
-        
-        axis.text = element_text(color = "black"))+
-  scale_y_continuous(expand = c(0.001,0.001))+
-  guides(fill=guide_legend(keywidth = 1,keyheight = 1,ncol = 1,title = "Cell type"))
-p2
-plt+p2
-
-DefaultAssay(rat.main.integrated)<-'SCT'
-#为了可视化归一化RNA数据
-rat.main.integrated <- NormalizeData(rat.main.integrated)
-#scale用于归一化数据，因为有些marker不明显，这样更明显
-rat.main.integrated<- ScaleData(rat.main.integrated,features = rownames(rat.main.integrated))
-
-VlnPlot(rat.main.integrated,features = c('Foxf1','Sox17'),pt.size = 0,split.by = 'sample',
-        cols = c('#F8766D','#CD9600','#0CB702','#00A9FF','#ED68ED'))+
-  theme(legend.text = element_text(size = 14),legend.title = element_text(size = 14),
-        axis.text = element_text(size = 18),axis.title = element_text(size = 18))
-
-pick.genes <- c('Foxf1','Sox17')
-library(ggpubr)
-DefaultAssay(rat.main.integrated)<-'SCT' ## sct和rna得到的图，总坐标不一样
-plot.data <- data.frame(FetchData(rat.main.integrated,
-                                  vars = c(pick.genes, 'cell.type', 'orig.ident'),
-                                  slot = 'data'))
-a<-compare_means(Foxf1~orig.ident, data=plot.data, group.by = "cell.type")
-
-e2<-ggplot(plot.data,aes(x=cell.type,y=Sox17,fill = orig.ident))
-e2+geom_violin(scale = 'width',alpha=0.8,width=0.5,size=0.8)+
-  geom_boxplot(width=0.15,position = position_dodge(0.5))+
-  scale_fill_manual(values = c('#F8766D','#CD9600','#0CB702','#00A9FF','#ED68ED'))+
-  stat_compare_means(aes(group=orig.ident),method = 't.test',
-                     paired = F,
-                     symnum.args = list(cutpoint=c(0,0.001,0.01,0.05,1),
-                                        symbols=c('***','**','*','ns')),
-                     label = 'p.signif',size=6)+
-  # ,label.y = location$FOXF1+0.02)+
-  xlab('')+
-  ylab('Expression Level')+
-  theme_bw()+
-  theme(panel.grid.major = element_blank(),
-        panel.grid.minor = element_blank(),
-        panel.border = element_rect(linewidth = 1.2),
-        axis.text.x = element_text(size = 16),
-        axis.text.y = element_text(size = 14),
-        axis.title.y = element_text(size = 16))
-
-e2+geom_violin(scale = 'width',alpha=0.8,width=0.8,size=0.8)+
-  geom_boxplot(width=0.15,position = position_dodge(0.8))+
-  scale_fill_manual(values = c('#F8766D','#CD9600','#0CB702'))+
-  xlab('')+
-  ylab('Expression Level')+
-  theme_bw()+
-  theme(panel.grid.major = element_blank(),
-        panel.grid.minor = element_blank(),
-        panel.border = element_rect(linewidth = 1.2),
-        axis.text.x = element_text(size = 16),
-        axis.text.y = element_text(size = 14),
-        axis.title.y = element_text(size = 16))
-
-
-###提取endo
-Endo<-subset(rat.main.integrated,idents='Endo')
-DimPlot(Endo)
-#提取计数
-counts<-GetAssayData(object = Endo,slot = "counts")
-#根据在每个细胞的计数是否大于0为每个细胞输出一个逻辑向量
-nonzero <-counts >0
-#将所有TRUE值相加，如果每个基因的TRUE值超过10个，则返回TRUE
-keep_genes <- Matrix::rowSums(nonzero)>=10
-#仅保留那些在10个以上细胞中表达的基因
-filtered_counts <-counts[keep_genes,]
-#重新赋值给经过过滤的Seurat对象
-filtered_seurat <-CreateSeuratObject(filtered_counts,meta.data = filtered_seurat@meta.data)
-
-rm(filtered_counts,ctrl,mut,counts,merged_seurat,metadata,keep_genes,nonzero)
-
-#按条件分割seurat对象，对所有样品进行sct。
-split_seurat<-SplitObject(filtered_seurat,split.by = "orig.ident")
-#利用for循环，在每个样本上运行sctransform()函数，并通过vars.to.regress参数回归掉线粒体表达
-for(i in 1:length(split_seurat)){
-  split_seurat[[i]]<-SCTransform(split_seurat[[i]],
-                                 vars.to.regress = c("percent.mt"))
-}
-#选择变异最大的基因进行聚合
-integ_features <- SelectIntegrationFeatures(object.list = split_seurat,nfeatures = 3000)
-#准备好SCT列表对象进行聚合
-split_seurat <- PrepSCTIntegration(object.list = split_seurat,anchor.features = integ_features)
-#进行CCA，找到最好的伙伴或锚点，并过滤不正确的锚点
-integ_anchors <- FindIntegrationAnchors(object.list = split_seurat,
-                                        normalization.method = "SCT",
-                                        anchor.features = integ_features)
-#跨条件聚合
-seurat_integrated <- IntegrateData(anchorset=integ_anchors,
-                                   normalization.method="SCT")
-rm(integ_features,split_seurat,integ_anchors)
-# reduce dims
-#UMAP可视化
-#运行PCA
-seurat_integrated <- RunPCA(object = seurat_integrated)
-#绘制PCA
-PCAPlot(seurat_integrated,
-        split.by="sample")
-#运行UMAP
-seurat_integrated <- RunUMAP(seurat_integrated,
-                             dims = 1:20,reduction = "pca")
-#绘制UMAP
-DimPlot(seurat_integrated,group.by = 'orig.ident',reduction = 'umap')
-
-## cluster
-seurat_integrated<-FindNeighbors(object = seurat_integrated,dims = 1:20)
-
-seurat_integrated <- FindClusters(object = seurat_integrated,
-                                  resolution = c(0.4,0.8,1.2,1.4,1.8))
-Idents(object = seurat_integrated) <- "integrated_snn_res.0.4"
-DimPlot(seurat_integrated,reduction = 'umap',label = T)
-DimPlot(seurat_integrated,reduction = 'umap',label = F,split.by = 'sample')
-
-DefaultAssay(seurat_integrated)<-'RNA'
-
-###gCap
-FeaturePlot(seurat_integrated,
-            reduction = "umap",
-            features = c("Gpihbp1","Kit","Foxf1",'Aplnr','Tek'),
-            order = T,
-            min.cutoff = 'q20',
-            label = T,
-            pt.size = 1,
-            
-            cols = c("lightgray","red"))
-
-###aCap
-FeaturePlot(seurat_integrated,
-            reduction = "umap",
-            features = c('Car4','Ednrb','Inhba'),
-            order = T,
-            min.cutoff = 'q20',
-            label = T,
-            pt.size = 1,
-            cols = c("lightgray","red"))
-###Art
-FeaturePlot(seurat_integrated,
-            reduction = "umap",
-            features = c('Bmx','Cxcl12','Dkk2','Gja5','Efnb2'),
-            order = T,
-            min.cutoff = 'q20',
-            label = T,
-            pt.size = 1,
-            cols = c("lightgray","red"))
-###Vein
-FeaturePlot(seurat_integrated,
-            reduction = "umap",
-            features = c("Vwf",'Eln','Slc5a2','Ackr1','Prss23','Ephb4','Nr2f2'),
-            order = T,
-            min.cutoff = 'q20',
-            label = T,
-            pt.size = 1,
-            cols = c("lightgray","red"))
-#Lym
-FeaturePlot(seurat_integrated,
-            reduction = "umap",
-            features = c("Prox1",'Mmrn1','Lyve1','Nrp2'),
-            order = T,
-            min.cutoff = 'q10',
-            label = T,
-            pt.size = 1,
-            cols = c("lightgray","red"))
-
-rat.endo.integrated<-RenameIdents(seurat_integrated,
-                                  '10'='gCAP',
-                                  '9'='gCAP',
-                                  '7'='gCAP',
-                                  '4'='gCAP',
-                                  '2'='gCAP',
-                                  '0'='gCAP',
-                                  '3'='aCAP',
-                                  '8'='aCAP',
-                                  '6'='AEC',
-                                  '5'='VEC',
-                                  '1'='LEC'
-)
-rat.endo.integrated$cell.type<-rat.endo.integrated@active.ident
-table(rat.endo.integrated$sample)
-rat.endo.integrated$sample<-factor(rat.endo.integrated$sample,levels = c('RA','HO',"AZI"))
-
-DimPlot(rat.endo.integrated,repel = T,
-        label=T,label.size = 8)+
-  guides(color=guide_legend(override.aes = list(size=4),ncol=1))+
-  theme(legend.text = element_text(size = 16),
-        legend.key.height = unit(.5,'inches'))
-
-DimPlot(rat.endo.integrated,repel = T,split.by = 'sample',
-        label=T,label.size = 10)+
-  guides(color=guide_legend(override.aes = list(size=4),ncol=2))+NoLegend()
-
-
-saveRDS(rat.endo.integrated,file='~/R data/rat ho/data/rat.endo.integrated20260226.rds')
-
-###RA
-Idents(rat.endo.integrated)<-'orig.ident'
-RA<-subset(rat.endo.integrated,idents = c('RA'))
-RA<-as.data.frame(table(RA@meta.data$cell.type))
-RA$Percent<-paste(round(100*RA$Freq/sum(RA$Freq),2),'%')
-write.csv(RA, file = '~/R data/rat ho/result/RA.endo.cell.ratio.csv')
-label_value<-paste('(', RA$Percent,')', sep = '')
-label<-paste(RA$Var1,label_value,sep = '')
-
-ggplot(RA,aes(x='',y=RA[,2],fill=RA[,1]))+
-  geom_bar(stat = 'identity',position = 'stack',width = 1)+
-  coord_polar('y')+
-  theme_void()+
-  scale_fill_discrete(labels=label)+
-  theme(legend.text = element_text(size = 16),
-        legend.title = element_text(size = 16))+
-  guides(fill=guide_legend(keywidth = 1.5,keyheight = 1.5,
-                           override.aes = list(size=4),
-                           ncol = 1,title = "cell type"))
-###HO
-Idents(rat.endo.integrated)<-'orig.ident'
-HO<-subset(rat.endo.integrated,idents = c('HO'))
-HO<-as.data.frame(table(HO@meta.data$cell.type))
-HO$Percent<-paste(round(100*HO$Freq/sum(HO$Freq),2),'%')
-write.csv(HO, file = '~/R data/rat ho/result/HO.endo.cell.ratio.csv')
-label_value<-paste('(', HO$Percent,')', sep = '')
-label<-paste(HO$Var1,label_value,sep = '')
-
-ggplot(HO,aes(x='',y=HO[,2],fill=HO[,1]))+
-  geom_bar(stat = 'identity',position = 'stack',width = 1)+
-  coord_polar('y')+
-  theme_void()+
-  scale_fill_discrete(labels=label)+
-  theme(legend.text = element_text(size = 16),
-        legend.title = element_text(size = 16))+
-  guides(fill=guide_legend(keywidth = 1.5,keyheight = 1.5,
-                           override.aes = list(size=4),
-                           ncol = 1,title = "cell type"))
-###AZI
-Idents(rat.endo.integrated)<-'orig.ident'
-AZI<-subset(rat.endo.integrated,idents = c('AZI'))
-AZI<-as.data.frame(table(AZI@meta.data$cell.type))
-AZI$Percent<-paste(round(100*AZI$Freq/sum(AZI$Freq),2),'%')
-write.csv(AZI, file = '~/R data/rat ho/result/AZI.endo.cell.ratio.csv')
-label_value<-paste('(', AZI$Percent,')', sep = '')
-label<-paste(AZI$Var1,label_value,sep = '')
-
-ggplot(AZI,aes(x='',y=AZI[,2],fill=AZI[,1]))+
-  geom_bar(stat = 'identity',position = 'stack',width = 1)+
-  coord_polar('y')+
-  theme_void()+
-  scale_fill_discrete(labels=label)+
-  theme(legend.text = element_text(size = 16),
-        legend.title = element_text(size = 16))+
-  guides(fill=guide_legend(keywidth = 1.5,keyheight = 1.5,
-                           override.aes = list(size=4),
-                           ncol = 1,title = "cell type"))
-
-DefaultAssay(rat.endo.integrated)<-"RNA"
-rat.endo.integrated<-NormalizeData(rat.endo.integrated)
-rat.endo.integrated<-ScaleData(rat.endo.integrated,
-                                   features = rownames(rat.endo.integrated))
-
-
-## 气泡图 （pmp的marker不明显）
-Idents(rat.endo.integrated)<-'cell.type'
-marker <- c('Gpihbp1','Car4','Gja5',"Ackr1",'Nrp2')
-
-DotPlot(rat.endo.integrated, features = marker)+coord_flip()+
-  theme_bw()+
-  theme(panel.grid = element_blank(), axis.text = element_text(size = 15,colour = 'Black'),
-        axis.text.x=element_text(angle=30,hjust = 0.85,vjust=1,))+
-  labs(x=NULL,y=NULL)+guides(size=guide_legend(order=3))+
-  scale_color_gradientn(values = seq(0,1,0.2),colours = c('#330066','#336699','#66CC66','#FFCC33'))
-
-##小提琴图
-my_comparisons <- list(
-  c("RA","HO"),
-  c("RA","AZI"),
-  c("HO","AZI")
-)
-
-VlnPlot(
-  rat.endo.integrated,
-  features = "Foxf1",
-  group.by = "sample",
-  pt.size = 0
-) +
-  geom_boxplot(width = 0.12,
-               fill = "white",
-               outlier.shape = NA) +
-  stat_compare_means(
-    comparisons = my_comparisons,
-    method = "wilcox.test",
-    #label = "p.signif", 
-    label= 'p.format',
-    size = 8,
-    tip.length = 0.01, ##线条精致
-    #step.increase = 0.08, ##线条上移的距离
-    vjust = 0 # ⭐ 显著性字体
-  ) +
-  scale_y_continuous(expand = expansion(mult = c(0.05, 0.25))) +
-  NoLegend() +
-  theme_classic() +
-  theme(
-    axis.title = element_text(size = 14),
-    axis.text  = element_text(size = 12),
-    plot.title = element_text(size = 16, face = "bold", hjust = 0.5)
-  )
-
-
-
-VlnPlot(
-  rat.endo.integrated,
-  features = 'Foxf1',
-  group.by = "cell.type",  # 按亚群分组
-  pt.size = 0
-) +
-  geom_boxplot(width = 0.12, fill = "white", outlier.shape = NA) +
-  theme_classic() +
-  theme(
-    axis.title = element_text(size = 14),
-    axis.text  = element_text(size = 12),
-    plot.title = element_text(size = 16, face = "bold", hjust = 0.5)
-  )
-
-
-
-df <- FetchData(
-  rat.endo.integrated,
-  vars = c("Foxf1", "sample", "cell.type")
-)
-
-df$sample <- factor(
-  df$sample,
-  levels = c("RA", "HO", "AZI")
-)
-
-df$cell.types <- factor(
-  df$cell.type,
-  levels = c("gCAP", "aCAP", "AEC", "VEC", "LEC")
-)
-
-# 两两比较
-my_comparisons <- list(
-  c("RA", "HO"),
-  c("RA", "AZI"),
-  c("HO", "AZI")
-)
-
-# 计算每个 cell.types 内的 p value
-stat.test <- df %>%
-  group_by(cell.type) %>%
-  wilcox_test(Foxf1 ~ sample, comparisons = my_comparisons) %>%
-  adjust_pvalue(method = "BH") %>%      # 如果不想校正可以删掉这行
-  add_significance("p.adj") %>%
-  add_xy_position(x = "cell.type", dodge = 0.9)%>%
-  mutate(
-    p.adj.label = ifelse(
-      is.na(p.adj),
-      "NA",
-      formatC(p.adj, format = "e", digits = 6)
-    )
-  )
-
-# 自动给 y 轴上方留空间
-ymax <- max(stat.test$y.position, na.rm = TRUE) * 1.08
-
-ggplot(df, aes(x = cell.type, y = Foxf1, fill = sample)) +
-  geom_violin(
-    aes(group = interaction(cell.types, sample)),
-    position = position_dodge(width = 0.9),
-    width = 0.85,
-    scale = "width",
-    adjust = 1.8,
-    trim = TRUE,
-    color = "black",
-    linewidth = 0.6
-  ) +
-  geom_boxplot(
-    aes(group = interaction(cell.type, sample)),
-    position = position_dodge(width = 0.9),
-    width = 0.08,
-    fill = "white",
-    outlier.shape = NA,
-    linewidth = 0.5
-  ) +
-  stat_pvalue_manual(
-    stat.test,
-    label = "p.adj.label",   # 如果想显示原始p值，改成 "p.format",p.adj.signif
-    tip.length = 0.01,
-    hide.ns = FALSE,
-    size = 5, ##改变p值字体大小
-    bracket.size = 0.4,
-    inherit.aes=FALSE,
-    parse = TRUE
-  ) +
-  scale_fill_manual(
-    values = c(
-      "RA" = "#F8766D",
-      "HO" = "#00BA38",
-      "AZI" = "#619CFF"
-    )
-  ) +
-  coord_cartesian(ylim = c(0, ymax), clip = "off") +
-  labs(
-    x = "Identity",
-    y = "Expression Level",
-    title = "Foxf1",
-    fill = "sample"
-  ) +
-  theme_classic() +
-  theme(
-    plot.title = element_text(size = 22, face = "bold", hjust = 0.5),
-    axis.title = element_text(size = 18),
-    axis.text.x = element_text(size = 15, angle = 0, hjust = 0.5),
-    axis.text.y = element_text(size = 14),
-    legend.title = element_text(size = 15),
-    legend.text = element_text(size = 13),
-    legend.key.size = unit(0.8, "cm"),
-    legend.position = "right",
-    plot.margin = margin(t = 20, r = 20, b = 10, l = 10)
-  )
