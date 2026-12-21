@@ -1,18 +1,111 @@
-# Analyze endothelial cells
-endo<-subset(ESC.integrated,idents='Endo')
-
-counts<-GetAssayData(object = endo,slot = "counts")
+Endo<-subset(rat.main.integrated,idents='Endo')
+DimPlot(Endo)
+counts<-GetAssayData(object = Endo,slot = "counts")
 nonzero <-counts >0
 keep_genes <- Matrix::rowSums(nonzero)>=10
 filtered_counts <-counts[keep_genes,]
-filtered_seurat <-CreateSeuratObject(filtered_counts,meta.data = endo@meta.data)
+filtered_seurat <-CreateSeuratObject(filtered_counts,meta.data = filtered_seurat@meta.data)
 split_seurat<-SplitObject(filtered_seurat,split.by = "orig.ident")
-split_seurat <- lapply(X = split_seurat, FUN = function(x) {
-  x <- NormalizeData(x)
-  x <- FindVariableFeatures(x, selection.method = "vst", nfeatures = 2000)
-})
-integ_anchors <- FindIntegrationAnchors(object.list = split_seurat, dims = 1:20)
-seurat_integrated <- IntegrateData(anchorset = integ_anchors, dims = 1:20)
+for(i in 1:length(split_seurat)){
+  split_seurat[[i]]<-SCTransform(split_seurat[[i]],
+                                 vars.to.regress = c("percent.mt"))
+}
+integ_features <- SelectIntegrationFeatures(object.list = split_seurat,nfeatures = 3000)
+split_seurat <- PrepSCTIntegration(object.list = split_seurat,anchor.features = integ_features)
+integ_anchors <- FindIntegrationAnchors(object.list = split_seurat,
+                                        normalization.method = "SCT",
+                                        anchor.features = integ_features)
+seurat_integrated <- IntegrateData(anchorset=integ_anchors,
+                                   normalization.method="SCT")
 seurat_integrated <- RunPCA(object = seurat_integrated)
+PCAPlot(seurat_integrated,
+        split.by="sample")
 seurat_integrated <- RunUMAP(seurat_integrated,
-                             dims = 1:30,reduction = "pca")
+                             dims = 1:20,reduction = "pca")
+DimPlot(seurat_integrated,group.by = 'orig.ident',reduction = 'umap')
+seurat_integrated<-FindNeighbors(object = seurat_integrated,dims = 1:20)
+
+seurat_integrated <- FindClusters(object = seurat_integrated,
+                                  resolution = c(0.4,0.8,1.2,1.4,1.8))
+Idents(object = seurat_integrated) <- "integrated_snn_res.0.4"
+DimPlot(seurat_integrated,reduction = 'umap',label = T)
+DimPlot(seurat_integrated,reduction = 'umap',label = F,split.by = 'sample')
+
+DefaultAssay(seurat_integrated)<-'RNA'
+FeaturePlot(seurat_integrated,
+            reduction = "umap",
+            features = c("Gpihbp1","Kit","Foxf1",'Aplnr','Tek'),
+            order = T,
+            min.cutoff = 'q20',
+            label = T,
+            pt.size = 1,
+            
+            cols = c("lightgray","red"))
+FeaturePlot(seurat_integrated,
+            reduction = "umap",
+            features = c('Car4','Ednrb','Inhba'),
+            order = T,
+            min.cutoff = 'q20',
+            label = T,
+            pt.size = 1,
+            cols = c("lightgray","red"))
+FeaturePlot(seurat_integrated,
+            reduction = "umap",
+            features = c('Bmx','Gja4','Dkk2','Gja5','Efnb2'),
+            order = T,
+            min.cutoff = 'q20',
+            label = T,
+            pt.size = 1,
+            cols = c("lightgray","red"))
+FeaturePlot(seurat_integrated,
+            reduction = "umap",
+            features = c("Vwf",'Eln','Slc5a2','Ackr1','Prss23','Ephb4','Nr2f2'),
+            order = T,
+            min.cutoff = 'q20',
+            label = T,
+            pt.size = 1,
+            cols = c("lightgray","red"))
+FeaturePlot(seurat_integrated,
+            reduction = "umap",
+            features = c("Gdf15", "Gstp1", "Prnp"),
+            order = T,
+            min.cutoff = 'q10',
+            label = T,
+            pt.size = 1,
+            cols = c("lightgray","red"))
+FeaturePlot(seurat_integrated,
+            reduction = "umap",
+            features = c("Mki67", "Top2a", "Ube2c"),
+            order = T,
+            min.cutoff = 'q10',
+            label = T,
+            pt.size = 1,
+            cols = c("lightgray","red"))
+
+rat.endo.integrated<-RenameIdents(seurat_integrated,
+                                  '10'='gCAP',
+                                  '9'='gCAP',
+                                  '7'='TrEC',
+                                  '4'='TrEC',
+                                  '2'='ProEC',
+                                  '0'='ProEC',
+                                  '3'='aCAP',
+                                  '8'='aCAP',
+                                  '6'='AEC',
+                                  '5'='VEC',
+                                  '1'='LEC'
+)
+rat.endo.integrated$cell.type<-rat.endo.integrated@active.ident
+table(rat.endo.integrated$sample)
+rat.endo.integrated$sample<-factor(rat.endo.integrated$sample,levels = c('RA','HO',"AZI"))
+
+DimPlot(rat.endo.integrated,repel = T,
+        label=T,label.size = 8)+
+  guides(color=guide_legend(override.aes = list(size=4),ncol=1))+
+  theme(legend.text = element_text(size = 16),
+        legend.key.height = unit(.5,'inches'))
+
+DimPlot(rat.endo.integrated,repel = T,split.by = 'sample',
+        label=T,label.size = 10)+
+  guides(color=guide_legend(override.aes = list(size=4),ncol=2))+NoLegend()
+
