@@ -38,8 +38,7 @@ FeaturePlot(seurat_integrated,
             order = T,
             min.cutoff = 'q20',
             label = T,
-            pt.size = 1,
-            
+            pt.size = 1,            
             cols = c("lightgray","red"))
 FeaturePlot(seurat_integrated,
             reduction = "umap",
